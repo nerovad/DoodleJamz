@@ -1,7 +1,11 @@
 #include "app.h"
+#include "script_lexer.h"
+#include "script_parser.h"
+#include "script_compiler.h"
 #include "imgui.h"
 #include <algorithm>
 #include <cstdio>
+#include <cstring>
 
 // Color per pose for placeholder rendering (until real sprites exist)
 static SDL_Color PoseColors[] = {
@@ -81,8 +85,8 @@ void App::handle_event(const SDL_Event& event) {
             case SDLK_RETURN: stop(); break;
             case SDLK_RIGHT:  step_forward(); break;
             case SDLK_LEFT:   step_backward(); break;
-            case SDLK_k:      add_keyframe(); break;
-            case SDLK_DELETE:  delete_keyframe_at_cursor(); break;
+            case SDLK_k:      if (!is_script_mode()) add_keyframe(); break;
+            case SDLK_DELETE:  if (!is_script_mode()) delete_keyframe_at_cursor(); break;
             case SDLK_F1:     show_shortcuts = !show_shortcuts; break;
             default: break;
         }
@@ -125,6 +129,7 @@ void App::render() {
     draw_timeline();
     draw_pose_palette();
     draw_mouth_palette();
+    draw_script_panel();
 
     if (show_shortcuts)
         draw_shortcuts_panel();
@@ -248,10 +253,19 @@ void App::draw_timeline() {
 
     ImGui::Separator();
 
-    // Add keyframe button
+    // Mode indicator
+    if (is_script_mode()) {
+        ImGui::TextColored(ImVec4(0.4f, 0.8f, 1.0f, 1.0f), "[Script Mode]");
+    } else {
+        ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "[Manual Mode]");
+    }
+
+    // Add keyframe button (disabled in script mode)
+    if (is_script_mode()) ImGui::BeginDisabled();
     if (ImGui::Button("Add Keyframe [K]")) add_keyframe();
     ImGui::SameLine();
     if (ImGui::Button("Delete Keyframe [Del]")) delete_keyframe_at_cursor();
+    if (is_script_mode()) ImGui::EndDisabled();
 
     // Draw keyframe markers
     ImGui::Separator();
@@ -447,4 +461,110 @@ void App::delete_keyframe_at_cursor() {
     auto it = std::remove_if(timeline.keyframes.begin(), timeline.keyframes.end(),
         [this](const Keyframe& kf) { return kf.frame == timeline.current_frame; });
     timeline.keyframes.erase(it, timeline.keyframes.end());
+}
+
+// ---------------------------------------------------------------------------
+// Script Panel
+// ---------------------------------------------------------------------------
+
+bool App::is_script_mode() const {
+    // Script mode when there's non-whitespace content in the script editor
+    for (int i = 0; script_text[i] != '\0'; i++) {
+        if (script_text[i] != ' ' && script_text[i] != '\n' &&
+            script_text[i] != '\r' && script_text[i] != '\t')
+            return true;
+    }
+    return false;
+}
+
+void App::compile_script() {
+    script_errors.clear();
+
+    std::string source(script_text);
+
+    // Lexer
+    ScriptLexer lexer;
+    auto tokens = lexer.tokenize(source);
+
+    // Parser
+    ScriptParser parser;
+    auto ast = parser.parse(tokens, script_errors);
+
+    // If parse errors, don't compile
+    bool has_parse_errors = false;
+    for (auto& e : script_errors) {
+        if (e.severity == ScriptSeverity::Error) { has_parse_errors = true; break; }
+    }
+    if (has_parse_errors) return;
+
+    // Compiler
+    ScriptCompiler compiler;
+    std::vector<Keyframe> new_keyframes;
+    ScriptResult result = compiler.compile(ast, character.poses, new_keyframes);
+
+    // Merge compiler errors
+    for (auto& e : result.errors) {
+        script_errors.push_back(e);
+    }
+
+    // Check for hard errors before replacing timeline
+    if (!result.has_errors()) {
+        timeline.keyframes = new_keyframes;
+        timeline.fps = result.fps;
+        timeline.total_frames = result.total_frames;
+        timeline.sort_keyframes();
+    }
+
+    script_dirty = false;
+}
+
+void App::draw_script_panel() {
+    ImGui::Begin("Script");
+
+    // Toolbar
+    if (ImGui::Button("Compile")) {
+        compile_script();
+    }
+    ImGui::SameLine();
+    ImGui::Checkbox("Auto", &script_auto_compile);
+    ImGui::SameLine();
+    ImGui::TextDisabled("(?)");
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Auto-compile when script text changes");
+    }
+
+    ImGui::Separator();
+
+    // Script text editor
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    float editor_height = avail.y * 0.65f;
+    if (editor_height < 100.0f) editor_height = 100.0f;
+
+    if (ImGui::InputTextMultiline("##script_editor", script_text, sizeof(script_text),
+            ImVec2(-1, editor_height), ImGuiInputTextFlags_AllowTabInput)) {
+        script_dirty = true;
+        if (script_auto_compile && is_script_mode()) {
+            compile_script();
+        }
+    }
+
+    ImGui::Separator();
+
+    // Error / status display
+    if (!is_script_mode()) {
+        ImGui::TextColored(ImVec4(0.6f, 0.6f, 0.6f, 1.0f), "Manual mode — type a script to enable script mode");
+    } else if (script_errors.empty()) {
+        ImGui::TextColored(ImVec4(0.3f, 0.9f, 0.3f, 1.0f), "OK — %zu keyframes generated",
+            timeline.keyframes.size());
+    } else {
+        for (auto& err : script_errors) {
+            ImVec4 col = (err.severity == ScriptSeverity::Error)
+                ? ImVec4(1.0f, 0.3f, 0.3f, 1.0f)
+                : ImVec4(1.0f, 0.9f, 0.3f, 1.0f);
+            const char* prefix = (err.severity == ScriptSeverity::Error) ? "Error" : "Warning";
+            ImGui::TextColored(col, "Line %d [%s]: %s", err.line, prefix, err.message.c_str());
+        }
+    }
+
+    ImGui::End();
 }

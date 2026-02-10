@@ -1,7 +1,10 @@
 #pragma once
 
 #include "types.h"
+#include "script_types.h"
 #include <SDL.h>
+#include <string>
+#include <vector>
 
 struct ImFont;
 
@@ -22,6 +25,7 @@ private:
     void draw_pose_palette();
     void draw_mouth_palette();
     void draw_shortcuts_panel();
+    void draw_script_panel();
 
     // Timeline controls
     void play_pause();
@@ -35,6 +39,10 @@ private:
     void apply_pose(const std::string& pose_name);
     void apply_mouth(MouthShape shape);
 
+    // Script
+    void compile_script();
+    bool is_script_mode() const;
+
     // State
     SDL_Window* window = nullptr;
     SDL_Renderer* renderer = nullptr;
@@ -47,6 +55,12 @@ private:
     float viewport_zoom = 1.0f;
     float viewport_offset_x = 0.0f;
     float viewport_offset_y = 0.0f;
+
+    // Script state
+    char script_text[4096] = {};
+    std::vector<ScriptError> script_errors;
+    bool script_auto_compile = false;
+    bool script_dirty = false;
 
     // Placeholder rendering (before real sprites)
     void draw_placeholder_character();

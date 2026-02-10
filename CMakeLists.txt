@@ -29,6 +29,9 @@ set(IMGUI_SOURCES
 set(PROJECT_SOURCES
     src/main.cpp
     src/app.cpp
+    src/script_lexer.cpp
+    src/script_parser.cpp
+    src/script_compiler.cpp
 )
 
 add_executable(${PROJECT_NAME} ${PROJECT_SOURCES} ${IMGUI_SOURCES})

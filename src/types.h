@@ -60,6 +60,18 @@ inline const char* MouthShapeName(MouthShape shape) {
     }
 }
 
+// Reverse lookup: name → MouthShape (returns COUNT if not found)
+inline MouthShape MouthShapeFromName(const std::string& name) {
+    if (name == "Closed") return MouthShape::Closed;
+    if (name == "A")      return MouthShape::A;
+    if (name == "E")      return MouthShape::E;
+    if (name == "I")      return MouthShape::I;
+    if (name == "O")      return MouthShape::O;
+    if (name == "U")      return MouthShape::U;
+    if (name == "Smile")  return MouthShape::Smile;
+    return MouthShape::COUNT;
+}
+
 // A single keyframe on the timeline
 struct Keyframe {
     int frame = 0;              // frame number on the timeline
